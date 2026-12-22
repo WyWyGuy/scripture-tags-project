@@ -48,7 +48,7 @@ def tokenize(text):
     # Remove punctuation, lowercase, split into words
     text = re.sub(r"[^a-zA-Z0-9']", " ", text)
     words = [w.lower() for w in text.split() if w.strip()]
-    return words
+    return list(dict.fromkeys(words))
 
 df["word_groups"] = df["verse"].apply(tokenize)
 
@@ -85,9 +85,10 @@ works_str = "-".join([w for w in ORDER if w in works]) or "UNKNOWN"
 print("What association would you like to see?")
 print("1. Count")
 print("2. Percentage")
+print("3. Lift")
 choice = ""
-while choice not in ["1", "2"]:
-    choice = input("Enter 1 or 2: ").strip()
+while choice not in ["1", "2", "3"]:
+    choice = input("Enter a number: ").strip()
 
 # --- Build co-occurrence matrix ---
 co_matrix = np.zeros((n, n), dtype=int)
@@ -116,8 +117,9 @@ if choice == "1":
     heatmap_df = pd.DataFrame(co_matrix, index=unique_words, columns=unique_words)
     title = "Word Association by Count"
     filename = f"scripture_counts_heatmap_{date_str}_{works_str}.svg"
+    cmap = "YlGnBu"
 
-else:
+elif choice == "2":
     percentage_matrix = np.zeros((n, n), dtype=float)
     for i in range(n):
         row_total = co_matrix[i, i]
@@ -127,13 +129,40 @@ else:
     heatmap_df = pd.DataFrame(percentage_matrix, index=unique_words, columns=unique_words)
     title = "Word Association by Percentage"
     filename = f"scripture_percentages_heatmap_{date_str}_{works_str}.svg"
+    cmap = "YlGnBu"
+
+elif choice == "3":
+    total_verses = len(df)
+    word_frequencies = np.diag(co_matrix)
+    probabilities = word_frequencies / total_verses
+    lift_matrix = np.zeros((n, n), dtype=float)
+    for i in range(n):
+        for j in range(n):
+            expected = probabilities[i] * probabilities[j]
+            observed = co_matrix[i, j] / total_verses
+            if expected > 0:
+                lift_matrix[i, j] = observed / expected
+    
+    np.fill_diagonal(lift_matrix, np.nan)
+    log_lift_matrix = np.full((n, n), np.nan, dtype=float)
+    positive = lift_matrix > 0
+    log_lift_matrix[positive] = np.log2(lift_matrix[positive])
+    heatmap_df = pd.DataFrame(log_lift_matrix, index=unique_words, columns=unique_words)
+
+    title = "Word Association by Log2 Lift"
+    filename = f"scripture_lift_heatmap_{date_str}_{works_str}.svg"
+    cmap = "RdYlGn"
+    
 
 scale = 0.25
 fig_width = max(8, int(n * scale))
 fig_height = max(6, int(n * scale))
 
 plt.figure(figsize=(fig_width, fig_height))
-sns.heatmap(heatmap_df, cmap="YlGnBu", linewidths=0.5)
+if choice == "3":
+    sns.heatmap(heatmap_df, cmap=cmap, center=0, linewidths=0.5, annot=False)
+else:
+    sns.heatmap( heatmap_df, cmap=cmap, linewidths=0.5, annot=False)
 plt.title(title)
 plt.xlabel("Word")
 plt.ylabel("Word")
